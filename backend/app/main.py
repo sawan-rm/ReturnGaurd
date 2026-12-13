@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from app.database import engine
 from app.models import Base
 from app.minio_client import ensure_bucket_exists
@@ -13,6 +14,9 @@ from app.ws import redis_listener, active_connections
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(
+            text("ALTER TABLE returns ADD COLUMN IF NOT EXISTS started_processing_at TIMESTAMPTZ")
+        )
     try:
         ensure_bucket_exists()
     except Exception as e:

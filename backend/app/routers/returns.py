@@ -43,14 +43,8 @@ async def create_return(
     # For this demo, DB orders are seeded with test user IDs that differ from Keycloak UUIDs,
     # so we allow any authenticated user to submit a return for any order.
 
-    user_id = current_user.get("sub")
-    if str(order.user_id) != user_id:
-        raise HTTPException(status_code=403, detail="This order does not belong to you")
-    # For this demo, DB orders are seeded with test user IDs that differ from Keycloak UUIDs,
-    # so we allow any authenticated user to submit a return for any order.
-
     photo_url = None
-    if photo:
+    if photo and photo.filename:
         minio_client = get_minio_client()
         filename = f"{uuid.uuid4()}-{photo.filename}"
         minio_client.put_object(
@@ -58,8 +52,8 @@ async def create_return(
             filename,
             photo.file,
             length=-1,
-            part_size=10*1024*1024,
-            content_type=photo.content_type
+            part_size=10 * 1024 * 1024,
+            content_type=photo.content_type or "application/octet-stream",
         )
         photo_url = f"http://localhost:9000/{settings.minio_bucket}/{filename}"
 
@@ -70,7 +64,10 @@ async def create_return(
 
     # Put the return-processing job into Redis
     redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-    await redis.enqueue_job('process_return', str(ret.id))
+    try:
+        await redis.enqueue_job('process_return', str(ret.id))
+    finally:
+        await redis.close()
     
     return ret
 

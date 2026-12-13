@@ -25,9 +25,10 @@ export default function NewReturnPage({ kc }: Props) {
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
         if (!orderId || !reason.trim()) { setError("Please select an order and enter a reason."); return; }
-        if (!kc.token) { setError("Not authenticated."); return; }
         setLoading(true); setError("");
         try {
+            await kc.updateToken(30);
+            if (!kc.token) { setError("Not authenticated."); return; }
             await createReturn(orderId, reason, kc.token, photo || undefined);
             navigate("/reviewer");
         } catch (err: unknown) {

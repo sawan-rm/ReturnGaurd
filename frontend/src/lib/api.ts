@@ -42,7 +42,11 @@ export async function createReturn(order_id: string, reason: string, token: stri
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
     });
-    if (!res.ok) throw new Error("Failed to create return");
+    if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        const detail = err?.detail ? `: ${err.detail}` : ` (${res.status})`;
+        throw new Error(`Failed to create return${detail}`);
+    }
     return res.json();
 }
 

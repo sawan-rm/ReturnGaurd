@@ -2,5 +2,6 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 ALTER TABLE decisions ADD COLUMN IF NOT EXISTS prev_hash VARCHAR(64);
+ALTER TABLE returns ADD COLUMN IF NOT EXISTS started_processing_at TIMESTAMPTZ;
 
 DO $$ BEGIN RAISE NOTICE 'ReturnGuard DB initialized ✓'; END $$;

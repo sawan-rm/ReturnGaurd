@@ -1,4 +1,3 @@
-from datetime import timedelta
 import asyncio
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -14,6 +13,7 @@ from app.email_service import send_decision_email
 from app.audit import get_prev_hash
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
+from sqlalchemy import func
 
 async def process_return(ctx, return_id: str):
     print(f"⚙️  Worker started processing return {return_id}...")
@@ -24,7 +24,7 @@ async def process_return(ctx, return_id: str):
         # If another worker already locked this row, this returns None immediately.
         stmt = select(ReturnRequest).where(
             ReturnRequest.id == uuid.UUID(return_id),
-            ReturnRequest.status == ReturnStatus.pending # Only pick up pending jobs
+            ReturnRequest.status == ReturnStatus.submitted  # Only pick up newly submitted jobs
         ).with_for_update(skip_locked=True)
 
         result = await session.execute(stmt)
@@ -34,13 +34,20 @@ async def process_return(ctx, return_id: str):
         if not ret:
             print(f"⏭️ Return {return_id} is already processing or not found. Skipping safely.")
             return
-        
+
+        if ret.status != ReturnStatus.submitted:
+            print("Return already claimed or processed")
+            return
+
         # Claim the job and start the timer for the cron monitor
         ret.status = ReturnStatus.processing
         ret.started_processing_at = datetime.now(timezone.utc)
         
         # Pre-load the order for the graph
         order = await session.get(Order, ret.order_id)
+        if order is None:
+            raise ValueError(f"Order {ret.order_id} not found")
+
         order_user_id = order.user_id
         order_product_name = order.product_name
         order_product_category = order.product_category
@@ -66,6 +73,16 @@ async def process_return(ctx, return_id: str):
         result = await session.execute(stmt)
         past_returns = result.scalars().all()
         past_return_count = max(0, len(past_returns) - 1)  # exclude current
+
+        # stmt = (
+        #     select(func.count(ReturnRequest.id))
+        #     .join(Order, ReturnRequest.order_id == Order.id)
+        #     .where(
+        #         Order.user_id == order_user_id,
+        #         ReturnRequest.id != uuid.UUID(return_id)
+        #     )
+        # )
+        # past_return_count = await session.scalar(stmt)
 
     days_since_order = (datetime.now(timezone.utc) - order_ordered_at.replace(tzinfo=timezone.utc)).days
 
@@ -220,7 +237,7 @@ async def check_stalled_jobs(ctx):
         for ret in stalled_returns:
             print(f"🚑 Rescuing crashed job: {ret.id}. Re-enqueueing to Redis.")
             # Reset state so a healthy worker can grab it
-            ret.status = ReturnStatus.pending
+            ret.status = ReturnStatus.submitted
             ret.started_processing_at = None
             
             # Re-inject into the queue
@@ -232,7 +249,7 @@ async def check_stalled_jobs(ctx):
 class WorkerSettings:
     functions = [process_return]
     # Run the rescue sweep every 60 seconds
-    corn_jobs = [cron(check_stalled_jobs, second=0)]
+    cron_jobs = [cron(check_stalled_jobs, second=0)]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
 
     # Stop Redis from unlocking the message for 5 minutes during heavy AI tasks

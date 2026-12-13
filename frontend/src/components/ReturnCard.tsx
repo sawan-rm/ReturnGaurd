@@ -46,10 +46,10 @@ export default function ReturnCard({ ret: initialRet, kc, onUpdate }: Props) {
             </div>
             <div style={{ display: "flex", gap: "1rem" }}>
                 {ret.photo_url && (
-                    <img 
-                        src={ret.photo_url} 
-                        alt="Return Item" 
-                        style={{ width: "80px", height: "80px", objectFit: "cover", borderRadius: "8px" }} 
+                    <img
+                        src={ret.photo_url}
+                        alt="Return Item"
+                        style={{ width: "80px", height: "80px", objectFit: "cover", borderRadius: "8px" }}
                     />
                 )}
                 <p style={{ color: "var(--text)", lineHeight: 1.5, margin: 0 }}>{ret.reason}</p>
