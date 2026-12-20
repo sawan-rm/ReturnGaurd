@@ -11,6 +11,7 @@ export default function App({ kc }: Props) {
     return (
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Navbar kc={kc} />
+
             <main style={{ maxWidth: "1100px", margin: "0 auto", padding: "2rem 1rem" }}>
                 <Routes>
                     <Route path="/" element={<ShopPage />} />

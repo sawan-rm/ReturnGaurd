@@ -143,32 +143,37 @@ async def resume_return(
         outcome = DecisionOutcome.deny
         explanation = "Human reviewer confirmed the AI denial. Return denied."
 
-    # 3. Update the return status
-    ret.status = new_status
-    await db.commit()
+    try:
+        # 3. Update the return status
+        ret.status = new_status
+        # await db.commit()
 
-    # 4. Update existing Decision or create a new one (worker may have already created one)
-    existing_decision = await db.execute(
-        select(Decision).where(Decision.return_id == return_id)
-    )
-    decision = existing_decision.scalar_one_or_none()
-
-    if decision:
-        decision.outcome = outcome
-        decision.explanation = explanation
-        decision.human_override = True
-        decision.prev_hash = await get_prev_hash(db)
-    else:
-        decision = Decision(
-            id=uuid.uuid4(),
-            return_id=return_id,
-            outcome=outcome,
-            explanation=explanation,
-            human_override=True,
-            prev_hash=await get_prev_hash(db),
+        # 4. Update existing Decision or create a new one (worker may have already created one)
+        existing_decision = await db.execute(
+            select(Decision).where(Decision.return_id == return_id)
         )
-        db.add(decision)
-    await db.commit()
+        decision = existing_decision.scalar_one_or_none()
+
+        if decision:
+            decision.outcome = outcome
+            decision.explanation = explanation
+            decision.human_override = True
+            decision.prev_hash = await get_prev_hash(db)
+        else:
+            decision = Decision(
+                id=uuid.uuid4(),
+                return_id=return_id,
+                outcome=outcome,
+                explanation=explanation,
+                human_override=True,
+                prev_hash=await get_prev_hash(db),
+            )
+            db.add(decision)
+        await db.commit()
+        
+    except Exception:
+        await db.rollback()
+        raise
 
     # 5. Push live update to the reviewer's dashboard via WebSocket
     await broadcast_update(str(return_id), new_status.value)
