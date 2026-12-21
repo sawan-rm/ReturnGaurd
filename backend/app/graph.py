@@ -188,8 +188,8 @@ def critic_agent_node(state: AgentState):
             "explanation": "Critic Agent unavailable: Escalated for human review."
         }
         
-    if "OVERRIDE" in result:
-        print("🚨 Critic OVERRODE the decision to escalated!")
+    if "OVERRIDE" in result or result != "ACCEPT":
+        print("🚨 Critic OVERRODE (or gave unexpected response) → escalated!")
         return {
             "critic_approved": False,
             "final_decision": "escalated",
@@ -216,19 +216,29 @@ def opa_enforcement_node(state: AgentState):
     try:
         # Use http://opa:8181 (the internal docker network hostname)
         response = httpx.post("http://opa:8181/v1/data/returnguard/policy", json=payload, timeout=2.0)
-        if response.status_code == 200:
-            result = response.json()
-            allow = result.get("result", {}).get("allow", False)
-            violations = result.get("result", {}).get("violations", [])
-            
-            if not allow:
-                print(f"🛑 OPA OVERRIDE! AI tried to approve, but OPA denied. Violations: {violations}")
-                return {
-                    "final_decision": "escalated",
-                    "explanation": f"OPA Governance Override: Hard policy violation ({', '.join(violations)}). Escalated for human review."
-                }
+        if response.status_code != 200:
+            print(f"🛑 OPA returned HTTP {response.status_code}; failing closed to escalated.")
+            return {
+                "final_decision": "escalated",
+                "explanation": f"OPA Governance Fail-Closed: Policy server returned HTTP {response.status_code}. Escalated for human review."
+            }
+
+        result = response.json()
+        allow = result.get("result", {}).get("allow", False)
+        violations = result.get("result", {}).get("violations", [])
+        
+        if not allow:
+            print(f"🛑 OPA OVERRIDE! AI tried to approve, but OPA denied. Violations: {violations}")
+            return {
+                "final_decision": "escalated",
+                "explanation": f"OPA Governance Override: Hard policy violation ({', '.join(violations)}). Escalated for human review."
+            }
     except Exception as e:
         print(f"⚠️ OPA check failed or OPA is unreachable: {e}")
+        return {
+            "final_decision": "escalated",
+            "explanation": "OPA Governance Fail-Closed: Policy engine unreachable. Escalated for human review."
+        }
 
     return {"final_decision": state["final_decision"]}
 
