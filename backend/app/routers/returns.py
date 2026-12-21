@@ -123,35 +123,43 @@ async def resume_return(
 ):
     """HITL: Reviewer confirms an AI denial or overrides it to approved."""
 
-    # 1. Fetch the return and verify it is paused at the governance gate
-    ret = await db.get(ReturnRequest, return_id)
-    if not ret:
-        raise HTTPException(status_code=404, detail="Return not found")
-    if ret.status != ReturnStatus.escalated:
-        raise HTTPException(status_code=400, detail="Return is not awaiting human review")
-
     if body.action not in ("confirm_deny", "override_approve"):
         raise HTTPException(status_code=422, detail="action must be 'confirm_deny' or 'override_approve'")
 
-    # 2. Determine the outcome based on the reviewer's action
-    if body.action == "override_approve":
-        new_status = ReturnStatus.approved
-        outcome = DecisionOutcome.approve
-        explanation = "Human reviewer overrode the AI denial. Return approved."
-    else:
-        new_status = ReturnStatus.denied
-        outcome = DecisionOutcome.deny
-        explanation = "Human reviewer confirmed the AI denial. Return denied."
-
     try:
-        # 3. Update the return status
-        ret.status = new_status
-        # await db.commit()
+        # 1. Lock the return row
+        result = await db.execute(
+            select(ReturnRequest)
+            .where(ReturnRequest.id == return_id)
+            .with_for_update()
+        )
+        ret = result.scalar_one_or_none()
 
-        # 4. Update existing Decision or create a new one (worker may have already created one)
+        if not ret:
+            raise HTTPException(status_code=404, detail="Return not found")
+        
+        # 2. Check current status AFTER acquiring lock
+        if ret.status != ReturnStatus.escalated:
+            raise HTTPException(status_code=409, detail="Return has already been processed")
+
+        # 3. Determine decision
+        if body.action == "override_approve":
+            new_status = ReturnStatus.approved
+            outcome = DecisionOutcome.approve
+            explanation = "Human reviewer overrode the AI denial. Return approved."
+        else:
+            new_status = ReturnStatus.denied
+            outcome = DecisionOutcome.deny
+            explanation = "Human reviewer confirmed the AI denial. Return denied."
+
+        # 4. Update the return status
+        ret.status = new_status
+
+        # 5. Update existing Decision or create a new one (worker may have already created one)
         existing_decision = await db.execute(
             select(Decision).where(Decision.return_id == return_id)
         )
+
         decision = existing_decision.scalar_one_or_none()
 
         if decision:
@@ -169,14 +177,21 @@ async def resume_return(
                 prev_hash=await get_prev_hash(db),
             )
             db.add(decision)
+        # 6. Commit everything together
         await db.commit()
         
     except Exception:
         await db.rollback()
         raise
+    
+    except HTTPException:
+        db.rollback()
+        raise
 
-    # 5. Push live update to the reviewer's dashboard via WebSocket
+    # 7. Push live update to the reviewer's dashboard via WebSocket
     await broadcast_update(str(return_id), new_status.value)
 
     return {"status": "ok", "decision": new_status.value}
+
+
 
