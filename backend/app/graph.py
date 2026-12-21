@@ -35,11 +35,10 @@ class AgentState(TypedDict):
     past_return_count: int
     fraud_score: float
     policy_ok: bool
+    policy_error: bool
     final_decision: str | None
-    # explanation: str
     found_policy: str
     critic_approved: bool
-    # final_decision: str | None
     explanation: str
     customer_email_draft: str | None
 
@@ -111,22 +110,38 @@ def policy_engine_node(state: AgentState):
     
     Return exactly one word: 'YES' if it complies with the policy, or 'NO' if it violates it."""
 
-    try:
+    policy_error = False
+    try:    
         response = llm.invoke([SystemMessage(content=prompt)])
         result = response.content.strip().upper()
+
+        if result == 'YES':
+            is_ok = True
+        elif result == "NO":
+            is_ok = False
+        else:
+            # Unexpected LLM response
+            policy_error = True
+            is_ok = False
+
     except Exception as e:
         print(f"Error calling Groq in policy node: {e}")
-        result = "YES"
-
-    is_ok = "YES" in result
+        is_ok = False
+        policy_error = True
 
     return {
         "policy_ok": is_ok,
+        "policy_error": policy_error,
         "found_policy": context
     }
     
 # 4. Decision Maker Node
 def decision_maker_node(state: AgentState):
+    if state.get("policy_error"):
+        return {
+            "final_decision": "escalated",
+            "explanation": "Return escalated: Automated policy check failed and requires human review."
+        }
     if not state['policy_ok']:
         return {
             "final_decision": "denied",
@@ -166,7 +181,12 @@ def critic_agent_node(state: AgentState):
         response = llm.invoke([SystemMessage(content=prompt)])
         result = response.content.strip().upper()
     except Exception as e:
-        result = "ACCEPT"
+        print(f"Error calling Groq in critic node: {e}")
+        return {
+            "critic_approved": False,
+            "final_decision": "escalated",
+            "explanation": "Critic Agent unavailable: Escalated for human review."
+        }
         
     if "OVERRIDE" in result:
         print("🚨 Critic OVERRODE the decision to escalated!")

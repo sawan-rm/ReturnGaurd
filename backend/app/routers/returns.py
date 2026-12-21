@@ -35,6 +35,7 @@ async def create_return(
 ):
     # Check that the order exists
     order = await db.get(Order, order_id)
+    
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     # NOTE: In production with real user registration, enforce ownership strictly:
@@ -183,7 +184,7 @@ async def resume_return(
     except Exception:
         await db.rollback()
         raise
-    
+
     except HTTPException:
         db.rollback()
         raise
