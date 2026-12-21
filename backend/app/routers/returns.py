@@ -1,3 +1,4 @@
+from anyio.lowlevel import checkpoint
 from uuid import UUID
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Form, UploadFile, File
@@ -17,6 +18,12 @@ from app.config import settings
 
 from arq import create_pool
 from arq.connections import RedisSettings
+
+import asyncio
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg_pool import AsyncConnectionPool
+from app.graph import return_graph_builder
+from app.email_service import send_decision_email
 
 router = APIRouter(prefix="/returns", tags=["returns"])
 
@@ -107,7 +114,7 @@ async def get_return(return_id: UUID, db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(ReturnRequest)
         .where(ReturnRequest.id == return_id)
-        .options(selectinload(ReturnRequest.decision))
+        .options(selectinload(ReturnRequest.decisions))
     )
     ret = result.scalar_one_or_none()
     if not ret:
@@ -127,6 +134,7 @@ async def resume_return(
     if body.action not in ("confirm_deny", "override_approve"):
         raise HTTPException(status_code=422, detail="action must be 'confirm_deny' or 'override_approve'")
 
+    order = None
     try:
         # 1. Lock the return row
         result = await db.execute(
@@ -138,10 +146,12 @@ async def resume_return(
 
         if not ret:
             raise HTTPException(status_code=404, detail="Return not found")
-        
+
         # 2. Check current status AFTER acquiring lock
         if ret.status != ReturnStatus.escalated:
             raise HTTPException(status_code=409, detail="Return has already been processed")
+
+        order = await db.get(Order, ret.order_id)
 
         # 3. Determine decision
         if body.action == "override_approve":
@@ -156,40 +166,67 @@ async def resume_return(
         # 4. Update the return status
         ret.status = new_status
 
-        # 5. Update existing Decision or create a new one (worker may have already created one)
-        existing_decision = await db.execute(
-            select(Decision).where(Decision.return_id == return_id)
+        # 5. Append a NEW chained Decision row (never overwrite existing audit history)
+        decision = Decision(
+            id=uuid.uuid4(),
+            return_id=return_id,
+            outcome=outcome,
+            explanation=explanation,
+            human_override=True,
+            prev_hash=await get_prev_hash(db),
         )
+        db.add(decision)
 
-        decision = existing_decision.scalar_one_or_none()
-
-        if decision:
-            decision.outcome = outcome
-            decision.explanation = explanation
-            decision.human_override = True
-            decision.prev_hash = await get_prev_hash(db)
-        else:
-            decision = Decision(
-                id=uuid.uuid4(),
-                return_id=return_id,
-                outcome=outcome,
-                explanation=explanation,
-                human_override=True,
-                prev_hash=await get_prev_hash(db),
-            )
-            db.add(decision)
         # 6. Commit everything together
         await db.commit()
-        
+    except HTTPException:
+        await db.rollback()
+        raise
     except Exception:
         await db.rollback()
         raise
 
-    except HTTPException:
-        db.rollback()
-        raise
+    # 7. Resume the paused LangGraph checkpoint (if paused at governance_gate)
+    psycopg_url = settings.database_url.replace("+asyncpg", "")
+    try:
+        async with AsyncConnectionPool(
+            conninfo=psycopg_url,
+            max_size=5,
+            kwargs={"autocommit": True},
+        ) as pool:
+            checkpointer = AsyncPostgresSaver(pool)
+            graph = return_graph_builder.compile(
+                checkpointer=checkpointer,
+                interrupt_before=["governance_gate"],
+            )
+            config = {"configurable": {"thread_id": str(return_id)}}
+            snapshot = await graph.aget_state(config)
+            if snapshot.next and "governance_gate" in snapshot.next:
+                await graph.aupdate_state(
+                    config,
+                    {"final_decision": new_status.value, "explanation": explanation},
+                )
+                await graph.ainvoke(None, config)
+    except Exception as e:
+        print(f"⚠️ Could not resume LangGraph checkpoint for {return_id}: {e}")
 
-    # 7. Push live update to the reviewer's dashboard via WebSocket
+    # 8. Send final email notification
+    if order:
+        customer_email = f"customer-{str(order.user_id)[:8]}@returnguard.io"
+        try:
+            await asyncio.to_thread(
+                send_decision_email,
+                to_email=customer_email,
+                decision=new_status.value,
+                product_name=order.product_name,
+                amount=order.amount,
+                explanation=explanation,
+                return_id=str(return_id),
+            )
+        except Exception as e:
+            print(f"⚠️ Email send failed: {e}")
+
+    # 9. Push live update to the reviewer's dashboard via WebSocket
     await broadcast_update(str(return_id), new_status.value)
 
     return {"status": "ok", "decision": new_status.value}

@@ -17,6 +17,10 @@ async def lifespan(app: FastAPI):
         await conn.execute(
             text("ALTER TABLE returns ADD COLUMN IF NOT EXISTS started_processing_at TIMESTAMPTZ")
         )
+        # Remove the old UNIQUE constraint
+        await conn.execute(
+            text("ALTER TABLE decisions DROP CONSTRAINT IF EXISTS decisions_return_id_key")
+        )
     try:
         ensure_bucket_exists()
     except Exception as e:

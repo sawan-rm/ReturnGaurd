@@ -76,8 +76,12 @@ class ReturnRequest(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     order: Mapped["Order"] = relationship(back_populates="returns")
-    decision: Mapped["Decision | None"] = relationship(back_populates="return_request", uselist=False)
-   
+    decisions: Mapped[list["Decision"]] = relationship(back_populates="return_request", order_by="Decision.decided_at.desc(), Decision.id.desc()", )
+    
+    @property
+    def decision(self) -> "Decision | None":
+        return self.decisions[0] if self.decisions else None
+
     # Add this to track how long a job has been in the 'processing' state
     started_processing_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -86,7 +90,7 @@ class Decision(Base):
     __tablename__ = "decisions"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    return_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("returns.id"), unique=True, nullable=False)
+    return_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("returns.id"), nullable=False)
     outcome: Mapped[DecisionOutcome] = mapped_column(SAEnum(DecisionOutcome), nullable=False)
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
     agent_trace_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -94,4 +98,4 @@ class Decision(Base):
     prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)  # SHA-256 hash chain
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    return_request: Mapped["ReturnRequest"] = relationship(back_populates="decision")
+    return_request: Mapped["ReturnRequest"] = relationship(back_populates="decisions")
