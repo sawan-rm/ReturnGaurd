@@ -31,8 +31,6 @@ export default function ReviewerPage({ kc }: Props) {
         return () => clearInterval(interval);
     }, [kc]);
 
-    useEffect(() => { loadReturns(); }, [kc.token]);
-
     const counts = {
         total: returns.length,
         escalated: returns.filter(r => r.status === "escalated").length,

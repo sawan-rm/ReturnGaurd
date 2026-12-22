@@ -1,3 +1,4 @@
+# from requests import status_codes
 from requests import status_codes
 from uuid import UUID
 import uuid
@@ -50,8 +51,10 @@ async def create_return(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     # NOTE: In production with real user registration, enforce ownership strictly:
-    # if str(order.user_id) != current_user["sub"]:
-    #     raise HTTPException(status_code=403, detail="This order does not belong to you")
+    
+    if str(order.user_id) != current_user["sub"]:
+        raise HTTPException(status_code=403, detail="This order does not belong to you")
+
     # For this demo, DB orders are seeded with test user IDs that differ from Keycloak UUIDs,
     # so we allow any authenticated user to submit a return for any order.
 
@@ -136,17 +139,15 @@ async def get_return(
             status_code=404,
             detail="Return not found"
         )
-
+    
     # Get user's role
-    role = current_user.get("role")
+    roles = current_user.get("realm_access", {}).get("roles", [])
 
     # Reviewers and admins can access all returns
-    if role not in {"reviewer", "admin"}:
-
-        # Check ownership
-        if str(ret.order.user_id) != str(current_user["sub"]):
+    if "reviewer" not in roles and "admin" not in roles:
+        if not ret.order or str(ret.order.user_id) != str(current_user["sub"]):
             raise HTTPException(
-                status_code=403,
+                status_codes=403,
                 detail="You are not authorized to access this return."
             )
 
@@ -163,14 +164,7 @@ async def resume_return(
 ):
     """HITL: Reviewer confirms an AI denial or overrides it to approved."""
 
-    # step 1: Check user's role
-    role = current_user.get("role")
-
-    if role not in {"reviewer", "admin"}:
-        raise HTTPException(
-            status_codes=403,
-            detail="Only reviewers and admins can resume returns."
-        )
+    _require_reviewer(current_user)
 
     # Step 2: Existing action validation
     if body.action not in ("confirm_deny", "override_approve"):
@@ -269,7 +263,10 @@ async def resume_return(
             print(f"⚠️ Email send failed: {e}")
 
     # 9. Push live update to the reviewer's dashboard via WebSocket
-    await broadcast_update(str(return_id), new_status.value)
+    try:
+        await broadcast_update(str(return_id), new_status.value)
+    except Exception as e:
+        print(f"WebSocket notification failed: {e}")
 
     return {"status": "ok", "decision": new_status.value}
 
