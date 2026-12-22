@@ -10,20 +10,26 @@ export default function ReviewerPage({ kc }: Props) {
     const [returns, setReturns] = useState<ReturnRequest[]>([]);
     const [loading, setLoading] = useState(true);
 
-    const loadReturns = () => {
-        if (!kc.token) return;
-        listReturns(kc.token, "all")
-            .then(setReturns)
-            .catch(console.error)
-            .finally(() => setLoading(false));
+    const isReviewer = kc.hasRealmRole("reviewer") || kc.hasRealmRole("admin");
+
+    const loadReturns = async () => {
+        try {
+            await kc.updateToken(30);
+            if (!kc.token) return;
+            const data = await listReturns(kc.token, isReviewer ? "all" : "own");
+            setReturns(data);
+        } catch (err) {
+            console.error(err);
+        } finally {
+            setLoading(false);
+        }
     };
 
-    // Auto-refresh every 5 seconds — reliable alternative to WebSocket in dev
     useEffect(() => {
-        if (!kc.token) return;
+        loadReturns();
         const interval = setInterval(loadReturns, 5000);
         return () => clearInterval(interval);
-    }, [kc.token]);
+    }, [kc]);
 
     useEffect(() => { loadReturns(); }, [kc.token]);
 

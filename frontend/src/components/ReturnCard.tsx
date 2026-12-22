@@ -23,9 +23,11 @@ export default function ReturnCard({ ret: initialRet, kc, onUpdate }: Props) {
     useEffect(() => { setRet(initialRet); }, [initialRet]);
 
     const handleResume = async (action: "confirm_deny" | "override_approve") => {
-        if (!kc?.token) return alert("Not authenticated");
+        if (!kc) return alert("Not authenticated");
         setResuming(true);
         try {
+            await kc.updateToken(30);
+            if (!kc.token) return alert("Not authenticated");
             await resumeReturn(ret.id, action, kc.token);
             onUpdate?.();
         } catch (err) {
