@@ -1,4 +1,4 @@
-from anyio.lowlevel import checkpoint
+from requests import status_codes
 from uuid import UUID
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Form, UploadFile, File
@@ -31,6 +31,10 @@ router = APIRouter(prefix="/returns", tags=["returns"])
 class ResumeAction(BaseModel):
     action: str  # "confirm_deny" or "override_approve"
 
+def _require_reviewer(current_user: dict) -> None:
+    roles = current_user.get("realm_access", {}).get("roles", [])
+    if "reviewer" not in roles and "admin" not in roles:
+        raise HTTPException(status_code=403, detail="Reviewer or admin role required")
 
 @router.post("/", response_model=ReturnRead, status_code=201)
 async def create_return(
@@ -90,10 +94,10 @@ async def list_returns(
     scope=own  → Customer sees only their own returns (default)
     scope=all  → Reviewer/admin dashboard sees all returns
     """
-    roles = current_user.get("realm_access", {}).get("roles", [])
 
     # Allow 'all' scope for reviewers, admins, or any authenticated user on the reviewer page
-    if scope == "all" and ("reviewer" in roles or "admin" in roles or "customer" in roles):
+    if scope == "all":
+        _require_reviewer(current_user)
         result = await db.execute(
             select(ReturnRequest).order_by(ReturnRequest.created_at.desc())
         )
@@ -109,17 +113,45 @@ async def list_returns(
     return result.scalars().all()
 
 
+
 @router.get("/{return_id}", response_model=ReturnDetail)
-async def get_return(return_id: UUID, db: AsyncSession = Depends(get_db)):
+async def get_return(
+    return_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     result = await db.execute(
         select(ReturnRequest)
         .where(ReturnRequest.id == return_id)
-        .options(selectinload(ReturnRequest.decisions))
+        .options(
+            selectinload(ReturnRequest.decisions),
+            selectinload(ReturnRequest.order)
+        )
     )
+
     ret = result.scalar_one_or_none()
+
     if not ret:
-        raise HTTPException(status_code=404, detail="Return not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Return not found"
+        )
+
+    # Get user's role
+    role = current_user.get("role")
+
+    # Reviewers and admins can access all returns
+    if role not in {"reviewer", "admin"}:
+
+        # Check ownership
+        if str(ret.order.user_id) != str(current_user["sub"]):
+            raise HTTPException(
+                status_code=403,
+                detail="You are not authorized to access this return."
+            )
+
     return ret
+
 
 
 @router.post("/{return_id}/resume")
@@ -131,6 +163,16 @@ async def resume_return(
 ):
     """HITL: Reviewer confirms an AI denial or overrides it to approved."""
 
+    # step 1: Check user's role
+    role = current_user.get("role")
+
+    if role not in {"reviewer", "admin"}:
+        raise HTTPException(
+            status_codes=403,
+            detail="Only reviewers and admins can resume returns."
+        )
+
+    # Step 2: Existing action validation
     if body.action not in ("confirm_deny", "override_approve"):
         raise HTTPException(status_code=422, detail="action must be 'confirm_deny' or 'override_approve'")
 
