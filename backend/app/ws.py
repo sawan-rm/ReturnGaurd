@@ -16,18 +16,23 @@ async def redis_listener():
     async for message in pubsub.listen(): #listen for messages on the channel
         if message["type"] == "message": #if message is received
             data = message["data"].decode("utf-8") #decode the message
+
             # Send to all connected browsers
-            for connection in active_connections: #iterate over all connections
+            for connection in list(active_connections):
                 try:
-                    await connection.send_text(data) #send the message to the connection
-                except:
-                    pass
+                    await connection.send_text(data)
+                except Exception:
+                    if connection in active_connections:
+                        active_connections.remove(connection)
 
 async def broadcast_update(return_id: str, status: str, risk_score: float = None):
     """Called by the worker to announce a status change"""
     r = Redis.from_url(settings.redis_url)
-    await r.publish("return_updates", json.dumps({
-        "id": return_id, 
-        "status": status,
-        "risk_score": risk_score
-    })) #publish the message to the return_updates channel , joson.dumps serializes the python dict into json string 
+    try:
+        await r.publish("return_updates", json.dumps({
+            "id": return_id,
+            "status": status,
+            "risk_score": risk_score
+        }))
+    finally:
+        await r.close()

@@ -1,11 +1,21 @@
 const BASE = "/api";  // Vite proxy handles this
 
+export interface Decision {
+    id: string;
+    return_id: string;
+    outcome: "approve" | "escalate" | "deny";
+    explanation: string;
+    human_override: boolean | null;
+    decided_at: string;
+}
+
 export interface ReturnRequest {
     id: string; order_id: string; reason: string;
     photo_url: string | null;
     status: "submitted" | "processing" | "approved" | "escalated" | "denied" | "completed";
     risk_score: number | null;
     created_at: string; updated_at: string;
+    decision?: Decision | null;
 }
 
 export interface Order {

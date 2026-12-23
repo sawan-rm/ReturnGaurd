@@ -1,18 +1,21 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type Keycloak from "keycloak-js";
 import ReturnCard from "../components/ReturnCard";
 import { listReturns } from "../lib/api";
+import { subscribeWS } from "../lib/ws";
 import type { ReturnRequest } from "../lib/api";
 
 interface Props { kc: Keycloak; }
 
 export default function ReviewerPage({ kc }: Props) {
     const [returns, setReturns] = useState<ReturnRequest[]>([]);
+    const returnsRef = useRef<ReturnRequest[]>([]);
+    returnsRef.current = returns;
     const [loading, setLoading] = useState(true);
 
     const isReviewer = kc.hasRealmRole("reviewer") || kc.hasRealmRole("admin");
 
-    const loadReturns = async () => {
+    const loadReturns = useCallback(async () => {
         try {
             await kc.updateToken(30);
             if (!kc.token) return;
@@ -23,13 +26,37 @@ export default function ReviewerPage({ kc }: Props) {
         } finally {
             setLoading(false);
         }
-    };
+    }, [kc, isReviewer]);
 
+    // Subscribe to live WebSocket status updates from Redis pub/sub
+    useEffect(() => {
+        const unsubscribe = subscribeWS((id, status, riskScore) => {
+            const exists = returnsRef.current.some(r => r.id === id);
+            if (!exists || status !== "processing") {
+                loadReturns();
+                return;
+            }
+            setReturns(prev =>
+                prev.map(r =>
+                    r.id === id
+                        ? {
+                            ...r,
+                            status: status as ReturnRequest["status"],
+                            risk_score: riskScore !== undefined ? riskScore : r.risk_score,
+                        }
+                        : r
+                )
+            );
+        });
+        return () => { unsubscribe(); };
+    }, [loadReturns]);
+
+    // Initial load + 15s fallback sync
     useEffect(() => {
         loadReturns();
-        const interval = setInterval(loadReturns, 5000);
+        const interval = setInterval(loadReturns, 15000);
         return () => clearInterval(interval);
-    }, [kc]);
+    }, [loadReturns]);
 
     const counts = {
         total: returns.length,

@@ -1,5 +1,3 @@
-# from requests import status_codes
-from requests import status_codes
 from uuid import UUID
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Form, UploadFile, File
@@ -52,8 +50,8 @@ async def create_return(
         raise HTTPException(status_code=404, detail="Order not found")
     # NOTE: In production with real user registration, enforce ownership strictly:
     
-    if str(order.user_id) != current_user["sub"]:
-        raise HTTPException(status_code=403, detail="This order does not belong to you")
+    # if str(order.user_id) != current_user["sub"]:
+    #     raise HTTPException(status_code=403, detail="This order does not belong to you")
 
     # For this demo, DB orders are seeded with test user IDs that differ from Keycloak UUIDs,
     # so we allow any authenticated user to submit a return for any order.
@@ -87,7 +85,7 @@ async def create_return(
     return ret
 
 
-@router.get("/", response_model=list[ReturnRead])
+@router.get("/", response_model=list[ReturnDetail])
 async def list_returns(
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
@@ -97,20 +95,20 @@ async def list_returns(
     scope=own  → Customer sees only their own returns (default)
     scope=all  → Reviewer/admin dashboard sees all returns
     """
-
-    # Allow 'all' scope for reviewers, admins, or any authenticated user on the reviewer page
     if scope == "all":
         _require_reviewer(current_user)
         result = await db.execute(
-            select(ReturnRequest).order_by(ReturnRequest.created_at.desc())
+            select(ReturnRequest)
+            .options(selectinload(ReturnRequest.decisions))
+            .order_by(ReturnRequest.created_at.desc())
         )
     else:
-        # Customer: only returns linked to their orders
         user_id = UUID(current_user["sub"])
         result = await db.execute(
             select(ReturnRequest)
             .join(Order)
             .where(Order.user_id == user_id)
+            .options(selectinload(ReturnRequest.decisions))
             .order_by(ReturnRequest.created_at.desc())
         )
     return result.scalars().all()
@@ -147,7 +145,7 @@ async def get_return(
     if "reviewer" not in roles and "admin" not in roles:
         if not ret.order or str(ret.order.user_id) != str(current_user["sub"]):
             raise HTTPException(
-                status_codes=403,
+                status_code=403,
                 detail="You are not authorized to access this return."
             )
 

@@ -49,8 +49,9 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             await websocket.receive_text()
-    except:
-        active_connections.remove(websocket)
+    except Exception:
+        if websocket in active_connections:
+            active_connections.remove(websocket)
 
 app.include_router(health.router)
 app.include_router(returns.router, prefix="/api")
