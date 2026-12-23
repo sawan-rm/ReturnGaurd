@@ -1,13 +1,9 @@
 import { useState, useEffect } from "react";
 import type Keycloak from "keycloak-js";
 import StatusBadge from "./StatusBadge";
-import { resumeReturn } from "../lib/api";
 
-interface ReturnRequest {
-    id: string; order_id: string; reason: string;
-    photo_url?: string | null;
-    status: string; risk_score: number | null; created_at: string;
-}
+import { resumeReturn } from "../lib/api";
+import type { ReturnRequest } from "../lib/api";
 
 interface Props {
     ret: ReturnRequest;
@@ -65,6 +61,23 @@ export default function ReturnCard({ ret: initialRet, kc, onUpdate }: Props) {
                 )}
                 <span>{new Date(ret.created_at).toLocaleDateString()}</span>
             </div>
+
+            {ret.decision && (
+                <div style={{
+                    background: "rgba(124,106,247,0.08)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "8px",
+                    padding: "0.65rem 0.75rem",
+                    fontSize: "0.85rem",
+                    color: "var(--text-muted)",
+                    lineHeight: 1.45,
+                }}>
+                    <strong style={{ color: "var(--text)" }}>
+                        {ret.decision.human_override ? "Reviewer Decision: " : "AI Decision Note: "}
+                    </strong>
+                    {ret.decision.explanation}
+                </div>
+            )}
 
             {/* HITL Buttons — only show for escalated returns AND reviewer/admin role */}
             {ret.status === "escalated" && kc && (kc.hasRealmRole("reviewer") || kc.hasRealmRole("admin")) && (
