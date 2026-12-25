@@ -158,6 +158,7 @@ async def process_return(ctx, return_id: str):
                 # Override the status to escalated so it appears on the human Reviewer Dashboard
                 final_decision = "escalated"
                 explanation = "AI proposed DENY. Waiting for human confirmation at the Governance Gate."
+                email_body = explanation
 
                 # We pull the actual fraud score from the paused state
                 fraud_score = snapshot.values.get("fraud_score", 50.0)
@@ -180,6 +181,7 @@ async def process_return(ctx, return_id: str):
         final_decision = result_state["final_decision"]
         explanation = result_state["explanation"]
         fraud_score = result_state["fraud_score"]
+        email_body = explanation
 
     # ── 4. Map decision → ReturnStatus ────────────────────────────────────────
     status_map = {

@@ -32,11 +32,11 @@ Fix these first—they affect correctness, security, and the end-to-end demo flo
 
 ## Stage 2: Finish Phase 5 — Complete the Agent & RAG Pipeline (Days 3–5)
 
-- [ ] **1. Replace Hash Embeddings with Real Semantic Embeddings** (`backend/app/scripts/seed_policy.py`, `backend/app/graph.py`)
+- [x] **1. Replace Hash Embeddings with Real Semantic Embeddings** (`backend/app/scripts/seed_policy.py`, `backend/app/graph.py`)
   - `simple_embed` hashes exact strings, so queries like `"Return policy for Electronics"` do not semantically match stored policy chunks.
   - Switch both `seed_policy.py` and `policy_engine_node` to a real embedding model (e.g., Gemini `text-embedding-004` via `langchain-google-genai`, already listed in `backend/requirements.txt`) and auto-seed Qdrant on startup or via a Compose init job.
 
-- [ ] **2. Add Missing Pipeline Nodes** (matching `implementation_plan.md`)
+- [x] **2. Add Missing Pipeline Nodes** (matching `implementation_plan.md`)
   - **Data-Quality Gate**: Validate reason length and required order fields before running LLMs so malformed inputs are flagged early without wasting tokens.
   - **Image Inspection Node**: Fetch uploaded photos from MinIO (`photo_url`) and inspect them with Gemini multimodal (`langchain-google-genai`) instead of only passing `Has Photo: Yes/No`.
   - **Behavior Node**: Compute user return rate (`returns / total_orders`) and recent return velocity, not just `past_return_count`.
