@@ -64,26 +64,32 @@ async def process_return(ctx, return_id: str):
 
     # ── 2. Gather data for the AI agents ─────────────────────────────────────
     async with async_session() as session:
-        # Count past returns for this user
-        stmt = (
-            select(ReturnRequest)
+        thirty_days_ago = datetime.now(timezone.utc) - timedelta(days=30)
+
+        total_orders_count = await session.scalar(
+            select(func.count(Order.id)).where(Order.user_id == order_user_id)
+        ) or 0
+
+        past_return_count = await session.scalar(
+            select(func.count(ReturnRequest.id))
             .join(Order, ReturnRequest.order_id == Order.id)
-            .where(Order.user_id == order_user_id)
-        )
-        result = await session.execute(stmt)
-        past_returns = result.scalars().all()
-        past_return_count = max(0, len(past_returns) - 1)  # exclude current
+            .where(
+                Order.user_id == order_user_id,
+                ReturnRequest.id != uuid.UUID(return_id),
+            )
+        ) or 0
 
-        # stmt = (
-        #     select(func.count(ReturnRequest.id))
-        #     .join(Order, ReturnRequest.order_id == Order.id)
-        #     .where(
-        #         Order.user_id == order_user_id,
-        #         ReturnRequest.id != uuid.UUID(return_id)
-        #     )
-        # )
-        # past_return_count = await session.scalar(stmt)
+        recent_return_count = await session.scalar(
+            select(func.count(ReturnRequest.id))
+            .join(Order, ReturnRequest.order_id == Order.id)
+            .where(
+                Order.user_id == order_user_id,
+                ReturnRequest.id != uuid.UUID(return_id),
+                ReturnRequest.created_at >= thirty_days_ago,
+            )
+        ) or 0
 
+    return_rate = round(past_return_count / max(total_orders_count, 1), 2)
     days_since_order = (datetime.now(timezone.utc) - order_ordered_at.replace(tzinfo=timezone.utc)).days
 
     initial_state = {
@@ -95,10 +101,22 @@ async def process_return(ctx, return_id: str):
         "amount": order_amount,
         "days_since_order": days_since_order,
         "past_return_count": past_return_count,
+        "total_orders_count": total_orders_count,
+        "recent_return_count": recent_return_count,
+        "return_rate": return_rate,
+        "data_quality_ok": True,
+        "image_analysis": "",
+        "image_consistent": True,
+        "behavior_summary": "",
+        "behavior_risk_boost": 0.0,
         "fraud_score": 0.0,
         "policy_ok": True,
+        "policy_error": False,
         "final_decision": None,
+        "found_policy": "",
+        "critic_approved": True,
         "explanation": "",
+        "customer_email_draft": None,
     }
 
     # ── 3. Run the LangGraph pipeline with Checkpointer ──────────────────────
@@ -146,8 +164,9 @@ async def process_return(ctx, return_id: str):
             else:
                 # The graph finished successfully (it was approved or naturally escalated)
                 final_decision = result_state["final_decision"]
-                explanation = result_state["explanation"]
-                fraud_score = result_state["fraud_score"]
+                explanation = result_state.get("explanation", "")
+                fraud_score = result_state.get("fraud_score", 0.0)
+                email_body = result_state.get("customer_email_draft") or explanation
                 
 
     except Exception as e:
@@ -208,7 +227,7 @@ async def process_return(ctx, return_id: str):
             decision=final_decision,
             product_name=order_product_name,
             amount=order_amount,
-            explanation=explanation,
+            explanation=email_body,
             return_id=return_id,
         )
     except Exception as e:
