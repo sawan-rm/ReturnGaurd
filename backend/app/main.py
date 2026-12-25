@@ -8,7 +8,7 @@ from app.models import Base
 from app.minio_client import ensure_bucket_exists
 from app.routers import health, returns, orders
 from app.ws import redis_listener, active_connections
-
+from app.scripts.seed_policy import ensure_policy_seeded
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -25,6 +25,12 @@ async def lifespan(app: FastAPI):
         ensure_bucket_exists()
     except Exception as e:
         print(f"⚠️ MinIO setup failed: {e}")
+    
+    try:
+        await ensure_policy_seeded()
+    except Exception as e:
+        print(f"⚠️ Qdrant policy seeding skipped: {e}")
+        
     task = asyncio.create_task(redis_listener())
     yield
     task.cancel()

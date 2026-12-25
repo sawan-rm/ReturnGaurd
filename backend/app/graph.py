@@ -1,7 +1,5 @@
 import base64
 import httpx
-import hashlib
-import math
 from typing import TypedDict
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import SystemMessage, HumanMessage
@@ -9,18 +7,7 @@ from langchain_groq import ChatGroq
 from app.config import settings
 import asyncio
 from qdrant_client import QdrantClient  # sync client for use in sync node functions
-
-VECTOR_SIZE = 768
-
-def simple_embed(text: str) -> list[float]:
-    """Deterministic hash-based embedding — no external API needed."""
-    vector = []
-    for i in range(VECTOR_SIZE):
-        h = hashlib.sha256(f"{text}_{i}".encode()).digest()
-        val = int.from_bytes(h[:2], "big") / 32767.5 - 1.0
-        vector.append(val)
-    norm = math.sqrt(sum(v * v for v in vector))
-    return [v / norm for v in vector]
+from app.qdrant_client import COLLECTION_NAME, embed_query
 
 qdrant_client = QdrantClient(url=settings.qdrant_url)
 
@@ -80,17 +67,17 @@ def fraud_detector_node(state: AgentState):
 # 3. Policy Engine Node (Deterministic)
 def policy_engine_node(state: AgentState):
     print("📜 Searching Qdrant for policy...")
-    search_query = f"Return policy for {state['product_category']}"
-    vector = simple_embed(search_query)
-    
+    search_query = f"Return policy for {state['product_name']} ({state['product_category']}): {state['reason']}"
+
     try:
+        vector = embed_query(search_query)
         search_result = qdrant_client.search(
-            collection_name="return_policy",
+            collection_name=COLLECTION_NAME,
             query_vector=vector,
-            limit=2
+            limit=2,
         )
         policies = [hit.payload["text"] for hit in search_result]
-        context = " ".join(policies)
+        context = " ".join(policies) if policies else "Default: 30 day return window."
 
 
     except Exception as e:

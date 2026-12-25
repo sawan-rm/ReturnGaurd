@@ -8,22 +8,22 @@ This checklist captures the fixes and remaining feature work from `implementatio
 
 Fix these first—they affect correctness, security, and the end-to-end demo flow.
 
-- [ ] **1. Make Governance & Fallbacks Fail-Closed** (`backend/app/graph.py`)
+- [x] **1. Make Governance & Fallbacks Fail-Closed** (`backend/app/graph.py`)
   - `policy_engine_node` currently defaults to `"YES"` on Groq errors.
   - `critic_agent_node` currently defaults to `"ACCEPT"` on Groq errors.
   - `opa_enforcement_node` currently catches connection errors and lets `"approved"` pass through.
   - Change all three fallbacks to **escalate** (`"escalated"`) on error or when OPA is unreachable so governance fails closed.
 
-- [ ] **2. Fix Hash-Chained Audit Log & True LangGraph Resume** (`backend/app/routers/returns.py`, `backend/app/audit.py`)
+- [x] **2. Fix Hash-Chained Audit Log & True LangGraph Resume** (`backend/app/routers/returns.py`, `backend/app/audit.py`)
   - `resume_return` currently mutates the existing `Decision` row in place (breaking the append-only SHA-256 hash chain in `audit.py`) and never resumes the paused LangGraph checkpoint.
   - Update `resume_return` to insert a new append-only `Decision` row, resume the paused `thread_id` checkpoint via `AsyncPostgresSaver`, and trigger `send_decision_email` for the final human decision.
 
-- [ ] **3. Enforce Backend Role Checks & Token Refresh** (`backend/app/routers/returns.py`, `backend/app/auth.py`, `frontend/src/pages/ReviewerPage.tsx`, `frontend/src/components/ReturnCard.tsx`)
+- [x] **3. Enforce Backend Role Checks & Token Refresh** (`backend/app/routers/returns.py`, `backend/app/auth.py`, `frontend/src/pages/ReviewerPage.tsx`, `frontend/src/components/ReturnCard.tsx`)
   - Restrict `scope="all"` in `list_returns` and `POST /api/returns/{return_id}/resume` to users with `"reviewer"` or `"admin"` roles (currently any `"customer"` can view all returns and call `/resume`).
   - Cache Keycloak JWKS keys in `backend/app/auth.py` instead of fetching them over HTTP on every API request.
   - Call `await kc.updateToken(30)` before `listReturns` in `ReviewerPage.tsx` and before `resumeReturn` in `ReturnCard.tsx` (matching `NewReturnPage.tsx`) so long-lived sessions do not fail with `401 Unauthorized (Signature has expired)`.
 
-- [ ] **4. Restore Live WebSocket Updates & Decision Explanations in UI** (`frontend/src/pages/ReviewerPage.tsx`, `frontend/src/lib/ws.ts`, `frontend/src/components/ReturnCard.tsx`, `backend/app/ws.py`, `backend/app/main.py`, `backend/app/routers/returns.py`)
+- [x] **4. Restore Live WebSocket Updates & Decision Explanations in UI** (`frontend/src/pages/ReviewerPage.tsx`, `frontend/src/lib/ws.ts`, `frontend/src/components/ReturnCard.tsx`, `backend/app/ws.py`, `backend/app/main.py`, `backend/app/routers/returns.py`)
   - Wire `subscribeWS` from `frontend/src/lib/ws.ts` into `ReviewerPage.tsx` to update cards live on WebSocket events (and reload on unknown return IDs) instead of relying solely on polling.
   - Close the Redis client cleanly in `broadcast_update` (`backend/app/ws.py`) and safely prune disconnected WebSocket clients in `ws.py` and `main.py`.
   - Include the `Decision` (`explanation`, `human_override`) in the returns list/detail payload so `ReturnCard.tsx` shows **why** the AI flagged or escalated a return before a reviewer clicks Confirm/Override.
