@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import type Keycloak from "keycloak-js";
 import StatusBadge from "./StatusBadge";
 
-import { resumeReturn } from "../lib/api";
+import { ApiError, resumeReturn } from "../lib/api";
 import type { ReturnRequest } from "../lib/api";
 
 interface Props {
@@ -14,21 +14,33 @@ interface Props {
 export default function ReturnCard({ ret: initialRet, kc, onUpdate }: Props) {
     const [ret, setRet] = useState(initialRet);
     const [resuming, setResuming] = useState(false);
+    const [error, setError] = useState<string | null>(null);
 
     // Sync if parent updates the prop (e.g. from page-level WebSocket)
     useEffect(() => { setRet(initialRet); }, [initialRet]);
 
     const handleResume = async (action: "confirm_deny" | "override_approve") => {
-        if (!kc) return alert("Not authenticated");
+        if (!kc) {
+            setError("Not authenticated");
+            return;
+        }
         setResuming(true);
+        setError(null);
         try {
             await kc.updateToken(30);
-            if (!kc.token) return alert("Not authenticated");
+            if (!kc.token) {
+                setError("Not authenticated");
+                return;
+            }
             await resumeReturn(ret.id, action, kc.token);
             onUpdate?.();
         } catch (err) {
             console.error(err);
-            alert("Failed to resume return");
+            const message = err instanceof Error ? err.message : "Failed to resume return";
+            setError(message);
+            if (err instanceof ApiError && err.status === 409) {
+                onUpdate?.();
+            }
         } finally {
             setResuming(false);
         }
@@ -76,6 +88,42 @@ export default function ReturnCard({ ret: initialRet, kc, onUpdate }: Props) {
                         {ret.decision.human_override ? "Reviewer Decision: " : "AI Decision Note: "}
                     </strong>
                     {ret.decision.explanation}
+                </div>
+            )}
+
+            {error && (
+                <div
+                    role="alert"
+                    style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "0.75rem",
+                        background: "rgba(239,68,68,0.1)",
+                        border: "1px solid rgba(239,68,68,0.3)",
+                        borderRadius: "8px",
+                        padding: "0.65rem 0.75rem",
+                        color: "#ef4444",
+                        fontSize: "0.85rem",
+                    }}
+                >
+                    <span>{error}</span>
+                    <button
+                        type="button"
+                        onClick={() => setError(null)}
+                        aria-label="Dismiss error"
+                        style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "inherit",
+                            cursor: "pointer",
+                            fontSize: "1rem",
+                            lineHeight: 1,
+                            padding: 0,
+                        }}
+                    >
+                        ×
+                    </button>
                 </div>
             )}
 

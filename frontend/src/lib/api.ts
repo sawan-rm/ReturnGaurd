@@ -1,5 +1,29 @@
 const BASE = "/api";  // Vite proxy handles this
 
+export class ApiError extends Error {
+    status: number;
+    constructor(message: string, status: number) {
+        super(message);
+        this.name = "ApiError";
+        this.status = status;
+    }
+}
+
+async function readErrorDetail(res: Response): Promise<string | null> {
+    const body = await res.json().catch(() => null);
+    if (!body || body.detail == null) return null;
+    if (typeof body.detail === "string" && body.detail.trim()) {
+        return body.detail;
+    }
+    if (Array.isArray(body.detail)) {
+        const msgs = body.detail
+            .map((item: { msg?: unknown }) => (typeof item?.msg === "string" ? item.msg : null))
+            .filter((msg: string | null): msg is string => Boolean(msg));
+        if (msgs.length > 0) return msgs.join(", ");
+    }
+    return null;
+}
+
 export interface Decision {
     id: string;
     return_id: string;
@@ -53,9 +77,11 @@ export async function createReturn(order_id: string, reason: string, token: stri
         body: formData,
     });
     if (!res.ok) {
-        const err = await res.json().catch(() => null);
-        const detail = err?.detail ? `: ${err.detail}` : ` (${res.status})`;
-        throw new Error(`Failed to create return${detail}`);
+        const detail = await readErrorDetail(res);
+        throw new ApiError(
+            detail ? `Failed to create return: ${detail}` : `Failed to create return (${res.status})`,
+            res.status
+        );
     }
     return res.json();
 }
@@ -73,6 +99,9 @@ export async function resumeReturn(
         },
         body: JSON.stringify({ action }),
     });
-    if (!res.ok) throw new Error("Failed to resume return");
+    if (!res.ok) {
+        const detail = await readErrorDetail(res);
+        throw new ApiError(detail ?? `Failed to resume return (${res.status})`, res.status);
+    }
     return res.json();
 }
