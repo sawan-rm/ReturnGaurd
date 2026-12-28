@@ -51,7 +51,7 @@ Fix these first—they affect correctness, security, and the end-to-end demo flo
 - [x] **1. Audit Chain Verification Endpoint** (`backend/app/audit.py`, `backend/app/routers/`)
   - Add an admin/reviewer endpoint (e.g., `GET /api/audit/verify`) using `audit.py` to walk the `decisions` table and verify no rows were tampered with.
 
-- [ ] **2. Expand OPA Policies** (`infra/opa/policy.rego`)
+- [x] **2. Expand OPA Policies** (`infra/opa/policy.rego`)
   - Add dollar-threshold rules (e.g., `amount > 1000` must escalate) and tool/action policies so hard rules live in OPA rather than only in LLM prompts.
 
 - [ ] **3. Train & Integrate Scikit-Learn Fraud Model (Phase 8)** (`backend/app/graph.py`)
@@ -62,7 +62,7 @@ Fix these first—they affect correctness, security, and the end-to-end demo flo
 
 ## Stage 4: Phase 7 — Observability (Days 9–10)
 
-- [ ] **1. Langfuse Tracing** (`backend/app/worker.py`, `backend/app/models.py`)
+- [x] **1. Langfuse Tracing** (`backend/app/worker.py`, `backend/app/models.py`)
   - Add Langfuse SDK callbacks to `graph.ainvoke(...)` in `worker.py`.
   - Populate the existing `Decision.agent_trace_id` column in `models.py`.
 

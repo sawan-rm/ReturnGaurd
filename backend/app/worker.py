@@ -14,6 +14,7 @@ from app.audit import get_prev_hash
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import func
+from app.tracing import create_langfuse_handler, finalize_langfuse
 
 async def process_return(ctx, return_id: str):
     print(f"⚙️  Worker started processing return {return_id}...")
@@ -125,6 +126,9 @@ async def process_return(ctx, return_id: str):
     # The checkpointer needs a psycopg3 connection string (not asyncpg)
     psycopg_url = settings.database_url.replace("+asyncpg", "")
     
+    agent_trace_id = None
+    langfuse_handler = create_langfuse_handler(return_id, "return_review_pipeline")
+
     try:
         # Create connection pool for checkpointer
         # autocommit=True is required so checkpointer.setup() can run
@@ -145,6 +149,8 @@ async def process_return(ctx, return_id: str):
             
             # We use the return_id as the thread_id so memory is tied to this specific return
             config = {"configurable": {"thread_id": return_id}}
+            if langfuse_handler is not None:
+                config["callbacks"] = [langfuse_handler]
             
             # ainvoke runs async!
             result_state = await graph.ainvoke(initial_state, config)
@@ -183,6 +189,10 @@ async def process_return(ctx, return_id: str):
         fraud_score = result_state["fraud_score"]
         email_body = explanation
 
+    finally:
+        agent_trace_id = finalize_langfuse(langfuse_handler)
+
+
     # ── 4. Map decision → ReturnStatus ────────────────────────────────────────
     status_map = {
         "approved": ReturnStatus.approved,
@@ -209,6 +219,7 @@ async def process_return(ctx, return_id: str):
             return_id=uuid.UUID(return_id),
             outcome=outcome,
             explanation=explanation,
+            agent_trace_id = agent_trace_id,
             prev_hash=await get_prev_hash(session),
         )
         session.add(decision)

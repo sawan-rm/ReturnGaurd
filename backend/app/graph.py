@@ -318,7 +318,7 @@ def opa_enforcement_node(state: AgentState):
     if state['final_decision'] != 'approved':
         return {"final_decision": state["final_decision"]}
 
-        payload = {
+    payload = {
         "input": {
             "days_since_order": state['days_since_order'],
             "fraud_score": state['fraud_score'],

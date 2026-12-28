@@ -24,6 +24,8 @@ from psycopg_pool import AsyncConnectionPool
 from app.graph import return_graph_builder
 from app.email_service import send_decision_email
 
+from app.tracing import create_langfuse_handler, finalize_langfuse
+
 router = APIRouter(prefix="/returns", tags=["returns"])
 
 
@@ -190,15 +192,44 @@ async def resume_return(
             outcome = DecisionOutcome.deny
             explanation = "Human reviewer confirmed the AI denial. Return denied."
 
-        # 4. Update the return status
-        ret.status = new_status
+        # 4. Resume the paused LangGraph checkpoint (if paused at governance_gate)
+        agent_trace_id = None
+        langfuse_handler = create_langfuse_handler(str(return_id), "return_hitl_resume")
+        psycopg_url = settings.database_url.replace("+asyncpg", "")
+        try:
+            async with AsyncConnectionPool(
+                conninfo=psycopg_url,
+                max_size=5,
+                kwargs={"autocommit": True},
+            ) as pool:
+                checkpointer = AsyncPostgresSaver(pool)
+                graph = return_graph_builder.compile(
+                    checkpointer=checkpointer,
+                    interrupt_before=["governance_gate"],
+                )
+                config = {"configurable": {"thread_id": str(return_id)}}
+                if langfuse_handler is not None:
+                    config["callbacks"] = [langfuse_handler]
+                snapshot = await graph.aget_state(config)
+                if snapshot.next and "governance_gate" in snapshot.next:
+                    await graph.aupdate_state(
+                        config,
+                        {"final_decision": new_status.value, "explanation": explanation},
+                    )
+                    await graph.ainvoke(None, config)
+        except Exception as e:
+            print(f"⚠️ Could not resume LangGraph checkpoint for {return_id}: {e}")
+        finally:
+            agent_trace_id = finalize_langfuse(langfuse_handler)
 
-        # 5. Append a NEW chained Decision row (never overwrite existing audit history)
+        # 5. Update the return status and append chained Decision row
+        ret.status = new_status
         decision = Decision(
             id=uuid.uuid4(),
             return_id=return_id,
             outcome=outcome,
             explanation=explanation,
+            agent_trace_id=agent_trace_id,
             human_override=True,
             prev_hash=await get_prev_hash(db),
         )
@@ -213,31 +244,7 @@ async def resume_return(
         await db.rollback()
         raise
 
-    # 7. Resume the paused LangGraph checkpoint (if paused at governance_gate)
-    psycopg_url = settings.database_url.replace("+asyncpg", "")
-    try:
-        async with AsyncConnectionPool(
-            conninfo=psycopg_url,
-            max_size=5,
-            kwargs={"autocommit": True},
-        ) as pool:
-            checkpointer = AsyncPostgresSaver(pool)
-            graph = return_graph_builder.compile(
-                checkpointer=checkpointer,
-                interrupt_before=["governance_gate"],
-            )
-            config = {"configurable": {"thread_id": str(return_id)}}
-            snapshot = await graph.aget_state(config)
-            if snapshot.next and "governance_gate" in snapshot.next:
-                await graph.aupdate_state(
-                    config,
-                    {"final_decision": new_status.value, "explanation": explanation},
-                )
-                await graph.ainvoke(None, config)
-    except Exception as e:
-        print(f"⚠️ Could not resume LangGraph checkpoint for {return_id}: {e}")
-
-    # 8. Send final email notification
+    # 7. Send final email notification
     if order:
         customer_email = f"customer-{str(order.user_id)[:8]}@returnguard.io"
         try:
@@ -253,7 +260,7 @@ async def resume_return(
         except Exception as e:
             print(f"⚠️ Email send failed: {e}")
 
-    # 9. Push live update to the reviewer's dashboard via WebSocket
+    # 8. Push live update to the reviewer's dashboard via WebSocket
     try:
         await broadcast_update(str(return_id), new_status.value)
     except Exception as e:
