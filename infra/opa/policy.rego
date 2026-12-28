@@ -23,3 +23,27 @@ violations[msg] {
     contains(lower(input.product_name), "clearance")
     msg := "clearance_items_final_sale"
 }
+violations[msg] {
+    input.amount > 1000
+    msg := "high_value_requires_human_review"
+}
+
+violations[msg] {
+    input.past_return_count >= 2
+    input.return_rate >= 0.5
+    msg := "excessive_return_rate"
+}
+
+is_laptop_or_computer {
+    contains(lower(input.product_name), "laptop")
+}
+
+is_laptop_or_computer {
+    contains(lower(input.product_name), "computer")
+}
+
+violations[msg] {
+    is_laptop_or_computer
+    input.days_since_order > 14
+    msg := "laptop_outside_14_day_window"
+}

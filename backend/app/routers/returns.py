@@ -10,7 +10,7 @@ from app.database import get_db
 from app.models import ReturnRequest, ReturnStatus, Decision, DecisionOutcome, Order
 from app.schemas import ReturnRead, ReturnDetail
 from app.minio_client import get_minio_client
-from app.auth import get_current_user
+from app.auth import get_current_user, require_reviewer
 from app.ws import broadcast_update
 from app.audit import get_prev_hash
 from app.config import settings
@@ -23,7 +23,6 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 from app.graph import return_graph_builder
 from app.email_service import send_decision_email
-from auth.py import get_current_user, require_reviewer
 
 router = APIRouter(prefix="/returns", tags=["returns"])
 

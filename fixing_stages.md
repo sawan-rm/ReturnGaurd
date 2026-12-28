@@ -48,7 +48,7 @@ Fix these first—they affect correctness, security, and the end-to-end demo flo
 
 *(Keeping `ContextForge`, `Bifrost`, `Vault`, and `CLIP` on the cut list from `implementation_plan.md`.)*
 
-- [ ] **1. Audit Chain Verification Endpoint** (`backend/app/audit.py`, `backend/app/routers/`)
+- [x] **1. Audit Chain Verification Endpoint** (`backend/app/audit.py`, `backend/app/routers/`)
   - Add an admin/reviewer endpoint (e.g., `GET /api/audit/verify`) using `audit.py` to walk the `decisions` table and verify no rows were tampered with.
 
 - [ ] **2. Expand OPA Policies** (`infra/opa/policy.rego`)

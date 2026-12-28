@@ -1,4 +1,3 @@
-from sys import prefix
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket
