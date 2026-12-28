@@ -34,3 +34,33 @@ async def get_prev_hash(session: AsyncSession) -> str:
     # We recompute the hash of the last decision instead of just returning its prev_hash.
     # This forms the unbroken chain: H(current) = SHA256(data + H(prev))
     return compute_decision_hash(last_decision)
+
+async def verify_decision_chain(session: AsyncSession) -> dict:
+    """
+    Walks the decisions table chronologically and verifies the SHA-256 hash chain.
+    Returns a report with validity status and any broken links.
+    """
+    result = await session.execute(
+        select(Decision).order_by(Decision.decided_at.asc(), Decision.id.asc())
+    )
+    decisions = result.scalars().all()
+
+    broken_links = []
+    expected_prev_hash = "GENESIS"
+
+    for idx, decision in enumerate(decisions):
+        if decision.prev_hash != expected_prev_hash:
+            broken_links.append({
+                "index": idx,
+                "decision_id": str(decision.id),
+                "return_id": str(decision.return_id),
+                "expected_prev_hash": expected_prev_hash,
+                "actual_prev_hash": decision.prev_hash,
+            })
+        expected_prev_hash = compute_decision_hash(decision)
+
+    return {
+        "valid": len(broken_links) == 0,
+        "total_decisions": len(decisions),
+        "broken_links": broken_links,
+    }
