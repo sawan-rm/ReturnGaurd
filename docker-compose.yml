@@ -136,11 +136,39 @@ services:
       - "/policy.rego"
     volumes:
       - ./infra/opa/policy.rego:/policy.rego
+    
+  # ── Prometheus (Metrics) ──────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    depends_on:
+      - backend
+      - worker
+
+  # ── Grafana (Dashboards) ──────────────────
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
 
 volumes:
   pg_data:
   redis_data:
   minio_data:
   qdrant_data:
+  prometheus_data:
+  grafana_data:
 
   

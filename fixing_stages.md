@@ -66,7 +66,7 @@ Fix these first—they affect correctness, security, and the end-to-end demo flo
   - Add Langfuse SDK callbacks to `graph.ainvoke(...)` in `worker.py`.
   - Populate the existing `Decision.agent_trace_id` column in `models.py`.
 
-- [ ] **2. Prometheus + Grafana** (`backend/app/main.py`, `backend/app/worker.py`, `docker-compose.yml`)
+- [x] **2. Prometheus + Grafana** (`backend/app/main.py`, `backend/app/worker.py`, `docker-compose.yml`)
   - Expose `/metrics` in FastAPI (`prometheus-fastapi-instrumentator`) and add worker latency and decision-outcome counters.
   - Add Prometheus and Grafana services and dashboards to `docker-compose.yml`.
 

@@ -9,6 +9,7 @@ from app.minio_client import ensure_bucket_exists
 from app.routers import health, returns, orders, audit
 from app.ws import redis_listener, active_connections
 from app.scripts.seed_policy import ensure_policy_seeded
+from prometheus_fastapi_instrumentator import Instrumentator
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -63,3 +64,6 @@ app.include_router(health.router)
 app.include_router(returns.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(audit.router, prefix="/api")
+
+
+Instrumentator().instrument(app).expose(app)

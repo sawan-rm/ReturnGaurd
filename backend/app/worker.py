@@ -16,6 +16,19 @@ from psycopg_pool import AsyncConnectionPool
 from sqlalchemy import func
 from app.tracing import create_langfuse_handler, finalize_langfuse
 
+import time
+from prometheus_client import Counter, Histogram, start_http_server
+
+RETURNS_PROCESSED = Counter(
+    "returnguard_returns_processed_total",
+    "Total return requests processed by the AI worker",
+    ["decision"],
+)
+PIPELINE_DURATION = Histogram(
+    "returnguard_pipeline_duration_seconds",
+    "End-to-end duration of the LangGraph review pipeline",
+)
+
 async def process_return(ctx, return_id: str):
     print(f"⚙️  Worker started processing return {return_id}...")
 
@@ -129,6 +142,7 @@ async def process_return(ctx, return_id: str):
     agent_trace_id = None
     langfuse_handler = create_langfuse_handler(return_id, "return_review_pipeline")
 
+    pipeline_start = time.perf_counter()
     try:
         # Create connection pool for checkpointer
         # autocommit=True is required so checkpointer.setup() can run
@@ -191,6 +205,7 @@ async def process_return(ctx, return_id: str):
 
     finally:
         agent_trace_id = finalize_langfuse(langfuse_handler)
+        PIPELINE_DURATION.observe(time.perf_counter() - pipeline_start)
 
 
     # ── 4. Map decision → ReturnStatus ────────────────────────────────────────
@@ -224,6 +239,8 @@ async def process_return(ctx, return_id: str):
         )
         session.add(decision)
         await session.commit()
+
+        RETURNS_PROCESSED.labels(decision=new_status.value).inc()
 
     print(f"✅ LangGraph decided: {final_decision.upper()} for return {return_id}")
     print(f"   Fraud score: {fraud_score:.1f}/100")
@@ -278,8 +295,14 @@ async def check_stalled_jobs(ctx):
         await session.commit()
 
 
+async def startup(ctx):
+    start_http_server(8001)
+    print("📈 Worker Prometheus metrics listening on :8001")
+
+
 class WorkerSettings:
     functions = [process_return]
+    on_startup = startup
     # Run the rescue sweep every 60 seconds
     cron_jobs = [cron(check_stalled_jobs, second=0)]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
