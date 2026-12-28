@@ -23,17 +23,13 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 from app.graph import return_graph_builder
 from app.email_service import send_decision_email
+from auth.py import get_current_user, require_reviewer
 
 router = APIRouter(prefix="/returns", tags=["returns"])
 
 
 class ResumeAction(BaseModel):
     action: str  # "confirm_deny" or "override_approve"
-
-def _require_reviewer(current_user: dict) -> None:
-    roles = current_user.get("realm_access", {}).get("roles", [])
-    if "reviewer" not in roles and "admin" not in roles:
-        raise HTTPException(status_code=403, detail="Reviewer or admin role required")
 
 @router.post("/", response_model=ReturnRead, status_code=201)
 async def create_return(
@@ -96,7 +92,7 @@ async def list_returns(
     scope=all  → Reviewer/admin dashboard sees all returns
     """
     if scope == "all":
-        _require_reviewer(current_user)
+        require_reviewer(current_user)
         result = await db.execute(
             select(ReturnRequest)
             .options(selectinload(ReturnRequest.decisions))
@@ -158,11 +154,9 @@ async def resume_return(
     return_id: UUID,
     body: ResumeAction,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_reviewer),
 ):
     """HITL: Reviewer confirms an AI denial or overrides it to approved."""
-
-    _require_reviewer(current_user)
 
     # Step 2: Existing action validation
     if body.action not in ("confirm_deny", "override_approve"):

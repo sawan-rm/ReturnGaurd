@@ -1,3 +1,4 @@
+from sys import prefix
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket
@@ -6,7 +7,7 @@ from sqlalchemy import text
 from app.database import engine
 from app.models import Base
 from app.minio_client import ensure_bucket_exists
-from app.routers import health, returns, orders
+from app.routers import health, returns, orders, audit
 from app.ws import redis_listener, active_connections
 from app.scripts.seed_policy import ensure_policy_seeded
 
@@ -62,3 +63,4 @@ async def websocket_endpoint(websocket: WebSocket):
 app.include_router(health.router)
 app.include_router(returns.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
+app.include_router(audit.router, prefix="/api")

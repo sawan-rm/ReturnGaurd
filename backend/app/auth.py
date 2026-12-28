@@ -74,3 +74,9 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
             detail=f"Invalid authentication credentials: {str(e)}",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+def require_reviewer(current_user: dict = Depends(get_current_user)) -> dict:
+    roles = current_user.get("realm_access", {}).get("roles", [])
+    if "reviewer" not in roles and "admin" not in roles:
+        raise HTTPException(status_code=403, detail="Reviewer or admin role required")
+    return current_user
